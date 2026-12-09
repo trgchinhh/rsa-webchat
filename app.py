@@ -1,4 +1,5 @@
 import os
+import time
 from functools import wraps
 from threading import Lock
 
@@ -24,6 +25,8 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
 # Track active socket IDs per user_id for accurate online status
 online_users: dict[int, set[str]] = {}
+http_last_seen: dict[int, float] = {}
+http_typing: dict[tuple[int, int], float] = {}
 online_lock = Lock()
 
 db.init_db()
@@ -42,8 +45,11 @@ def login_required(view):
 
 
 def is_user_online(user_id: int) -> bool:
+    now = time.time()
     with online_lock:
-        return bool(online_users.get(user_id))
+        if online_users.get(user_id):
+            return True
+        return (now - http_last_seen.get(user_id, 0)) < 12.0
 
 
 @app.route("/")
@@ -218,6 +224,122 @@ def api_messages(peer_id: int):
     rows = db.get_conversation_messages(current_user["id"], peer_id)
     result = [_serialize_message(row, current_user) for row in rows]
     return jsonify({"messages": result})
+
+
+@app.route("/api/messages/send", methods=["POST"])
+@login_required
+def api_send_message():
+    data = request.get_json(silent=True) or {}
+    to_user_id = data.get("to_user_id")
+    text = (data.get("text") or "").strip()
+    reply_to_id = data.get("reply_to_id")
+    if not to_user_id or not text:
+        return jsonify({"error": "Invalid payload"}), 400
+
+    sender = db.get_user_by_id(session["user_id"])
+    receiver = db.get_user_by_id(int(to_user_id))
+    if not sender or not receiver:
+        return jsonify({"error": "User not found"}), 404
+
+    cipher_for_receiver = rsa_utils.encrypt_message(text, receiver["public_key"])
+    cipher_for_sender = rsa_utils.encrypt_message(text, sender["public_key"])
+    saved = db.save_message(
+        sender_id=sender["id"],
+        receiver_id=receiver["id"],
+        cipher_for_receiver=cipher_for_receiver,
+        cipher_for_sender=cipher_for_sender,
+        reply_to_id=int(reply_to_id) if reply_to_id else None,
+    )
+    with online_lock:
+        http_typing.pop((sender["id"], receiver["id"]), None)
+    return jsonify({"message": _serialize_message(saved, sender)})
+
+
+@app.route("/api/messages/react", methods=["POST"])
+@login_required
+def api_react_message():
+    user_id = session["user_id"]
+    data = request.get_json(silent=True) or {}
+    message_id = data.get("message_id")
+    emoji = (data.get("emoji") or "").strip()
+    if not message_id or not emoji:
+        return jsonify({"error": "Invalid payload"}), 400
+
+    msg = db.get_message_by_id(int(message_id))
+    if not msg or user_id not in (msg["sender_id"], msg["receiver_id"]):
+        return jsonify({"error": "Forbidden"}), 403
+
+    updated = db.toggle_reaction(int(message_id), user_id, emoji)
+    if not updated:
+        return jsonify({"error": "Cannot react"}), 400
+    return jsonify({"message_id": updated["id"], "reactions": updated.get("reactions", {})})
+
+
+@app.route("/api/messages/recall", methods=["POST"])
+@login_required
+def api_recall_message():
+    user_id = session["user_id"]
+    data = request.get_json(silent=True) or {}
+    message_id = data.get("message_id")
+    if not message_id:
+        return jsonify({"error": "Invalid payload"}), 400
+
+    updated = db.recall_message(int(message_id), user_id)
+    if not updated:
+        return jsonify({"error": "Cannot recall"}), 400
+    return jsonify({"message_id": updated["id"]})
+
+
+@app.route("/api/typing", methods=["POST"])
+@login_required
+def api_typing():
+    user_id = session["user_id"]
+    data = request.get_json(silent=True) or {}
+    to_user_id = data.get("to_user_id")
+    typing_flag = bool(data.get("typing", True))
+    if to_user_id:
+        with online_lock:
+            if typing_flag:
+                http_typing[(user_id, int(to_user_id))] = time.time() + 4.0
+            else:
+                http_typing.pop((user_id, int(to_user_id)), None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/poll")
+@login_required
+def api_poll():
+    user_id = session["user_id"]
+    current_user = db.get_user_by_id(user_id)
+    if not current_user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    now = time.time()
+    with online_lock:
+        http_last_seen[user_id] = now
+        online_ids = set(online_users.keys())
+        for uid, ts in list(http_last_seen.items()):
+            if now - ts < 12.0:
+                online_ids.add(uid)
+        typing_ids = [
+            from_id
+            for (from_id, to_id), exp in list(http_typing.items())
+            if to_id == user_id and exp > now
+        ]
+
+    peer_id = request.args.get("peer_id", type=int)
+    messages = None
+    if peer_id:
+        rows = db.get_conversation_messages(user_id, peer_id)
+        messages = [_serialize_message(row, current_user) for row in rows]
+
+    return jsonify(
+        {
+            "online_user_ids": list(online_ids),
+            "typing_user_ids": typing_ids,
+            "messages": messages,
+        }
+    )
 
 
 @socketio.on("connect")

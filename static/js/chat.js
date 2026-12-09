@@ -13,6 +13,8 @@
   let typingTimeout = null;
   let replyingTo = null;
   let messageCache = new Map();
+  let usePolling = false;
+  let pollTimer = null;
 
   const REACTION_EMOJIS = ["❤️", "😆", "😮", "😢", "😡", "👍"];
 
@@ -498,7 +500,7 @@
         e.stopPropagation();
         const emoji = btn.getAttribute("data-emoji");
         row.classList.remove("show-actions");
-        socket.emit("react_message", { message_id: msg.id, emoji });
+        sendReaction(msg.id, emoji);
       });
     });
 
@@ -516,7 +518,7 @@
       recallBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         row.classList.remove("show-actions");
-        socket.emit("recall_message", { message_id: msg.id });
+        sendRecall(msg.id);
       });
     }
 
@@ -560,7 +562,15 @@
 
   function emitStopTyping() {
     if (isTyping && activePeerId) {
-      socket.emit("stop_typing", { to_user_id: activePeerId });
+      if (usePolling) {
+        fetch("/api/typing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to_user_id: activePeerId, typing: false }),
+        }).catch(() => {});
+      } else {
+        socket.emit("stop_typing", { to_user_id: activePeerId });
+      }
     }
     isTyping = false;
     if (typingTimeout) {
@@ -573,7 +583,15 @@
     if (!activePeerId) return;
     if (!isTyping) {
       isTyping = true;
-      socket.emit("typing", { to_user_id: activePeerId });
+      if (usePolling) {
+        fetch("/api/typing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to_user_id: activePeerId, typing: true }),
+        }).catch(() => {});
+      } else {
+        socket.emit("typing", { to_user_id: activePeerId });
+      }
     }
     clearTimeout(typingTimeout);
     typingTimeout = setTimeout(() => {
@@ -585,20 +603,73 @@
     emitStopTyping();
   });
 
-  messageFormEl.addEventListener("submit", (e) => {
+  async function sendReaction(messageId, emoji) {
+    if (!usePolling && socket.connected) {
+      socket.emit("react_message", { message_id: messageId, emoji });
+      return;
+    }
+    const res = await fetch("/api/messages/react", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message_id: messageId, emoji }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      applyMessageReaction(data.message_id, data.reactions);
+    }
+  }
+
+  async function sendRecall(messageId) {
+    if (!usePolling && socket.connected) {
+      socket.emit("recall_message", { message_id: messageId });
+      return;
+    }
+    const res = await fetch("/api/messages/recall", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message_id: messageId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      applyMessageRecall(data.message_id);
+    }
+  }
+
+  messageFormEl.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!activePeerId) return;
     const text = messageInputEl.value.trim();
     if (!text) return;
 
-    socket.emit("send_message", {
-      to_user_id: activePeerId,
-      text,
-      reply_to_id: replyingTo ? replyingTo.id : null,
-    });
+    const replyId = replyingTo ? replyingTo.id : null;
     messageInputEl.value = "";
     clearReply();
     emitStopTyping();
+
+    if (!usePolling && socket.connected) {
+      socket.emit("send_message", {
+        to_user_id: activePeerId,
+        text,
+        reply_to_id: replyId,
+      });
+    } else {
+      const res = await fetch("/api/messages/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to_user_id: activePeerId,
+          text,
+          reply_to_id: replyId,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.message) {
+          appendMessageElement(data.message);
+          scrollToBottom();
+        }
+      }
+    }
   });
 
   toggleCipherEl.addEventListener("change", () => {
@@ -748,12 +819,12 @@
     }
   });
 
-  socket.on("message_reacted", (data) => {
-    const msg = messageCache.get(data.message_id);
-    const row = messagesAreaEl.querySelector(`.msg-row[data-msg-id="${data.message_id}"]`);
+  function applyMessageReaction(messageId, reactions) {
+    const msg = messageCache.get(messageId);
+    const row = messagesAreaEl.querySelector(`.msg-row[data-msg-id="${messageId}"]`);
     if (!msg || !row) return;
 
-    msg.reactions = data.reactions || {};
+    msg.reactions = reactions || {};
     const reactionsBox = row.querySelector(".msg-reactions");
     if (!reactionsBox) return;
 
@@ -765,18 +836,18 @@
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           const emoji = btn.getAttribute("data-emoji");
-          socket.emit("react_message", { message_id: msg.id, emoji });
+          sendReaction(msg.id, emoji);
         });
       });
     } else {
       reactionsBox.innerHTML = "";
       reactionsBox.classList.add("hidden");
     }
-  });
+  }
 
-  socket.on("message_recalled", (data) => {
-    const msg = messageCache.get(data.message_id);
-    const row = messagesAreaEl.querySelector(`.msg-row[data-msg-id="${data.message_id}"]`);
+  function applyMessageRecall(messageId) {
+    const msg = messageCache.get(messageId);
+    const row = messagesAreaEl.querySelector(`.msg-row[data-msg-id="${messageId}"]`);
     if (!msg || !row) return;
 
     msg.recalled = true;
@@ -784,6 +855,69 @@
     msg.text = "";
     row.classList.remove("show-actions");
     row.innerHTML = buildMessageRowInner(msg);
+  }
+
+  socket.on("message_reacted", (data) => {
+    applyMessageReaction(data.message_id, data.reactions);
+  });
+
+  socket.on("message_recalled", (data) => {
+    applyMessageRecall(data.message_id);
+  });
+
+  async function runPoll() {
+    if (!usePolling) return;
+    try {
+      const url = activePeerId ? `/api/poll?peer_id=${activePeerId}` : "/api/poll";
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const onlineSet = new Set(data.online_user_ids || []);
+        users.forEach((u) => {
+          u.online = onlineSet.has(u.id);
+        });
+        typingUsers = new Set(data.typing_user_ids || []);
+        renderUserList();
+        updateActivePeerHeader();
+
+        if (Array.isArray(data.messages)) {
+          let addedNew = false;
+          data.messages.forEach((m) => {
+            const existing = messageCache.get(m.id);
+            if (!existing) {
+              appendMessageElement(m);
+              addedNew = true;
+              if (m.sender_id !== currentUserId) {
+                playMessengerSound();
+              }
+            } else if (m.recalled && !existing.recalled) {
+              applyMessageRecall(m.id);
+            } else if (JSON.stringify(m.reactions) !== JSON.stringify(existing.reactions)) {
+              applyMessageReaction(m.id, m.reactions);
+            }
+          });
+          if (addedNew) scrollToBottom();
+        }
+      }
+    } catch {
+      // ignore transient poll errors
+    }
+  }
+
+  socket.on("connect", () => {
+    usePolling = false;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  });
+
+  socket.on("connect_error", () => {
+    if (!usePolling) {
+      usePolling = true;
+      runPoll();
+      pollTimer = setInterval(runPoll, 1500);
+    }
   });
 
   function formatTime(ts) {

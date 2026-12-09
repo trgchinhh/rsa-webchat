@@ -5,15 +5,19 @@ from threading import Lock
 from typing import Optional
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-USERS_FILE = os.path.join(BASE_DIR, "users.txt")
-MESSAGES_FILE = os.path.join(BASE_DIR, "messages.txt")
+DATA_DIR = os.environ.get("DATA_DIR") or (
+    "/tmp/rsa_chat_data" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "data")
+)
+USERS_FILE = os.path.join(DATA_DIR, "users.txt")
+MESSAGES_FILE = os.path.join(DATA_DIR, "messages.txt")
 
 _file_lock = Lock()
 
 
 def init_db() -> None:
-    """Create users.txt and messages.txt if they do not exist."""
+    """Create data directory, users.txt, and messages.txt if they do not exist."""
     with _file_lock:
+        os.makedirs(DATA_DIR, exist_ok=True)
         for path in (USERS_FILE, MESSAGES_FILE):
             if not os.path.exists(path):
                 with open(path, "w", encoding="utf-8"):
