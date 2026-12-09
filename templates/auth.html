@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% if mode == 'register' %}Đăng ký{% else %}Đăng nhập{% endif %} | RSA Messenger</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script>
+    (function() {
+      const saved = localStorage.getItem("rsa_theme") || "dark";
+      document.documentElement.setAttribute("data-theme", saved);
+    })();
+  </script>
+</head>
+<body class="auth-body">
+  <div class="ambient-bg">
+    <div class="ambient-grid"></div>
+  </div>
+
+  <button class="theme-fab" id="authThemeBtn" type="button" title="Đổi giao diện Sáng / Tối"></button>
+
+  <div class="auth-wrapper">
+    <div class="auth-brand-top">
+      <span class="pill-badge">
+        <span class="pill-dot"></span>
+        RSA 2048-BIT END-TO-END ENCRYPTED
+      </span>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-logo">
+        <div class="logo-mark">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <h1>RSA Messenger</h1>
+        <p>Giao tiếp thời gian thực bảo mật bằng cặp khóa RSA 2048-bit</p>
+      </div>
+
+      {% if error %}
+      <div class="auth-error">{{ error }}</div>
+      {% endif %}
+
+      {% if mode == 'register' %}
+      <form method="POST" action="{{ url_for('register') }}" class="auth-form" id="registerForm">
+        <div class="form-group">
+          <label for="display_name">Tên hiển thị</label>
+          <input type="text" id="display_name" name="display_name" placeholder="Ví dụ: Nguyễn Văn A" required />
+        </div>
+        <div class="form-group">
+          <label for="username">Tên đăng nhập</label>
+          <input type="text" id="username" name="username" placeholder="Không dấu, không khoảng trắng" required />
+        </div>
+        <div class="form-group">
+          <label for="password">Mật khẩu</label>
+          <input type="password" id="password" name="password" placeholder="Tối thiểu 4 ký tự" required />
+        </div>
+        <div class="form-group">
+          <label for="confirm_password">Xác nhận mật khẩu</label>
+          <input type="password" id="confirm_password" name="confirm_password" placeholder="Nhập lại mật khẩu" required />
+        </div>
+        <button type="submit" class="btn-primary" id="submitBtn">
+          Tạo tài khoản &amp; Sinh khóa RSA 2048-bit
+        </button>
+        <p class="auth-hint">Hệ thống tự động khởi tạo cặp khóa Public Key &amp; Secret Key (2048-bit) cho tài khoản mới.</p>
+      </form>
+      <div class="auth-switch">
+        Đã có tài khoản? <a href="{{ url_for('login') }}">Đăng nhập</a>
+      </div>
+      {% else %}
+      <form method="POST" action="{{ url_for('login') }}" class="auth-form">
+        <div class="form-group">
+          <label for="username">Tên đăng nhập</label>
+          <input type="text" id="username" name="username" placeholder="Nhập tên đăng nhập" required />
+        </div>
+        <div class="form-group">
+          <label for="password">Mật khẩu</label>
+          <input type="password" id="password" name="password" placeholder="Nhập mật khẩu" required />
+        </div>
+        <button type="submit" class="btn-primary">Đăng nhập</button>
+      </form>
+      <div class="auth-switch">
+        Chưa có tài khoản? <a href="{{ url_for('register') }}">Đăng ký &amp; tạo khóa RSA</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    const regForm = document.getElementById("registerForm");
+    if (regForm) {
+      regForm.addEventListener("submit", () => {
+        const btn = document.getElementById("submitBtn");
+        btn.disabled = true;
+        btn.textContent = "Đang sinh khóa RSA 2048-bit...";
+      });
+    }
+
+    const themeBtn = document.getElementById("authThemeBtn");
+    const SUN_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>';
+    const MOON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
+    function syncThemeIcon() {
+      const current = document.documentElement.getAttribute("data-theme") || "dark";
+      themeBtn.innerHTML = current === "dark" ? SUN_SVG : MOON_SVG;
+    }
+    syncThemeIcon();
+    themeBtn.addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme") || "dark";
+      const next = current === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("rsa_theme", next);
+      syncThemeIcon();
+    });
+  </script>
+</body>
+</html>
