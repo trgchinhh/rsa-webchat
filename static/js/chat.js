@@ -378,7 +378,7 @@
     clearReply();
     if (messages.length === 0) {
       messagesAreaEl.innerHTML =
-        '<div class="empty-users">Chưa có tin nhắn nào. Hãy gửi lời chào được mã hóa RSA 1024-bit.</div>';
+        '<div class="empty-users">Chưa có tin nhắn nào. Hãy gửi lời chào được mã hóa RSA 512-bit.</div>';
       return;
     }
     messages.forEach(appendMessageElement);
@@ -775,7 +775,7 @@
       return;
     }
     openKeyModal(
-      `Cặp khóa RSA 1024-bit (@${me.username})`,
+      `Cặp khóa RSA 512-bit (@${me.username})`,
       "Public Key dùng để người khác mã hóa tin nhắn gửi cho bạn. Secret Key (skey) dùng để giải mã tin nhắn của bạn.",
       me.public_key,
       me.private_key
@@ -787,7 +787,7 @@
     if (!peer) return;
     openKeyModal(
       `Public Key của ${peer.display_name} (@${peer.username})`,
-      "Mỗi tin nhắn bạn gửi sẽ được mã hóa bằng khóa công khai RSA 1024-bit này.",
+      "Mỗi tin nhắn bạn gửi sẽ được mã hóa bằng khóa công khai RSA 512-bit này.",
       peer.public_key,
       null
     );

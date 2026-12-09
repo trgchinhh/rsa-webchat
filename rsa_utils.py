@@ -15,7 +15,7 @@ def generate_rsa_keypair() -> tuple[str, str]:
 
 
 def encrypt_message(plaintext: str, public_pem: str) -> str:
-    """Encrypt a UTF-8 string using a 2048-bit RSA public key (chunked)."""
+    """Encrypt a UTF-8 string using an RSA public key (chunked)."""
     public_key = rsa.PublicKey.load_pkcs1(public_pem.encode("utf-8"))
     raw_bytes = plaintext.encode("utf-8")
     if not raw_bytes:
@@ -30,7 +30,7 @@ def encrypt_message(plaintext: str, public_pem: str) -> str:
 
 
 def decrypt_message(ciphertext: str, private_pem: str) -> str:
-    """Decrypt a chunked RSA-encrypted string using the 2048-bit private key."""
+    """Decrypt a chunked RSA-encrypted string using the matching private key."""
     if not ciphertext:
         return ""
     private_key = rsa.PrivateKey.load_pkcs1(private_pem.encode("utf-8"))

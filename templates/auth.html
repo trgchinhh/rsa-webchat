@@ -23,7 +23,7 @@
     <div class="auth-brand-top">
       <span class="pill-badge">
         <span class="pill-dot"></span>
-        RSA 1024-BIT END-TO-END ENCRYPTED
+        RSA 512-BIT END-TO-END ENCRYPTED
       </span>
     </div>
 
@@ -36,7 +36,7 @@
           </svg>
         </div>
         <h1>RSA Messenger</h1>
-        <p>Giao tiếp thời gian thực bảo mật bằng cặp khóa RSA 1024-bit</p>
+        <p>Giao tiếp thời gian thực bằng cặp khóa RSA 512-bit</p>
       </div>
 
       {% if error %}
@@ -75,9 +75,9 @@
           <input type="password" id="confirm_password" name="confirm_password" placeholder="Nhập lại mật khẩu" required />
         </div>
         <button type="submit" class="btn-primary" id="submitBtn">
-          Tạo tài khoản &amp; Sinh khóa RSA 1024-bit
+          Tạo tài khoản &amp; Sinh khóa RSA 512-bit
         </button>
-        <p class="auth-hint">Hệ thống tự động khởi tạo cặp khóa Public Key &amp; Secret Key (1024-bit) cho tài khoản mới.</p>
+        <p class="auth-hint">Hệ thống tự động khởi tạo cặp khóa Public Key &amp; Secret Key (512-bit) cho tài khoản mới.</p>
       </form>
       <div class="auth-switch">
         Đã có tài khoản? <a href="{{ url_for('login') }}">Đăng nhập</a>
@@ -149,7 +149,7 @@
       regForm.addEventListener("submit", () => {
         const btn = document.getElementById("submitBtn");
         btn.disabled = true;
-        btn.textContent = "Đang sinh khóa RSA 1024-bit...";
+        btn.textContent = "Đang sinh khóa RSA 512-bit...";
       });
     }
 

@@ -107,7 +107,7 @@ def register():
         elif db.get_user_by_username(username):
             error = "Tên đăng nhập đã tồn tại."
         else:
-            # Generate 1024-bit RSA keypair for the new account
+            # Generate the configured RSA keypair for the new account
             public_pem, private_pem = rsa_utils.generate_rsa_keypair()
             password_hash = generate_password_hash(password)
             user_id = db.create_user(
@@ -455,7 +455,7 @@ def handle_send_message(data):
     if not sender or not receiver:
         return
 
-    # Encrypt message with RSA-2048 public keys of receiver & sender
+    # Encrypt message with the receiver's and sender's RSA public keys
     cipher_for_receiver = rsa_utils.encrypt_message(text, receiver["public_key"])
     cipher_for_sender = rsa_utils.encrypt_message(text, sender["public_key"])
 
