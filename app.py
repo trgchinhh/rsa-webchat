@@ -45,6 +45,8 @@ def login_required(view):
 
 
 def is_user_online(user_id: int) -> bool:
+    if db.USE_REDIS:
+        return user_id in db.get_redis_online_ids()
     now = time.time()
     with online_lock:
         if online_users.get(user_id):
@@ -149,15 +151,21 @@ def api_me():
 def api_users():
     current_user_id = session["user_id"]
     rows = db.get_other_users(current_user_id)
+    redis_online = db.get_redis_online_ids() if db.USE_REDIS else None
     users = []
     for row in rows:
+        online = (
+            row["id"] in redis_online
+            if redis_online is not None
+            else is_user_online(row["id"])
+        )
         users.append(
             {
                 "id": row["id"],
                 "username": row["username"],
                 "display_name": row["display_name"],
                 "public_key": row["public_key"],
-                "online": is_user_online(row["id"]),
+                "online": online,
             }
         )
     return jsonify({"users": users})
@@ -250,8 +258,11 @@ def api_send_message():
         cipher_for_sender=cipher_for_sender,
         reply_to_id=int(reply_to_id) if reply_to_id else None,
     )
-    with online_lock:
-        http_typing.pop((sender["id"], receiver["id"]), None)
+    if db.USE_REDIS:
+        db.set_redis_typing(sender["id"], receiver["id"], False)
+    else:
+        with online_lock:
+            http_typing.pop((sender["id"], receiver["id"]), None)
     return jsonify({"message": _serialize_message(saved, sender)})
 
 
@@ -298,11 +309,14 @@ def api_typing():
     to_user_id = data.get("to_user_id")
     typing_flag = bool(data.get("typing", True))
     if to_user_id:
-        with online_lock:
-            if typing_flag:
-                http_typing[(user_id, int(to_user_id))] = time.time() + 4.0
-            else:
-                http_typing.pop((user_id, int(to_user_id)), None)
+        if db.USE_REDIS:
+            db.set_redis_typing(user_id, int(to_user_id), typing_flag)
+        else:
+            with online_lock:
+                if typing_flag:
+                    http_typing[(user_id, int(to_user_id))] = time.time() + 4.0
+                else:
+                    http_typing.pop((user_id, int(to_user_id)), None)
     return jsonify({"ok": True})
 
 
@@ -314,18 +328,23 @@ def api_poll():
     if not current_user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    now = time.time()
-    with online_lock:
-        http_last_seen[user_id] = now
-        online_ids = set(online_users.keys())
-        for uid, ts in list(http_last_seen.items()):
-            if now - ts < 12.0:
-                online_ids.add(uid)
-        typing_ids = [
-            from_id
-            for (from_id, to_id), exp in list(http_typing.items())
-            if to_id == user_id and exp > now
-        ]
+    if db.USE_REDIS:
+        db.touch_online(user_id)
+        online_ids = db.get_redis_online_ids()
+        typing_ids = db.get_redis_typing_ids(user_id)
+    else:
+        now = time.time()
+        with online_lock:
+            http_last_seen[user_id] = now
+            online_ids = set(online_users.keys())
+            for uid, ts in list(http_last_seen.items()):
+                if now - ts < 12.0:
+                    online_ids.add(uid)
+            typing_ids = [
+                from_id
+                for (from_id, to_id), exp in list(http_typing.items())
+                if to_id == user_id and exp > now
+            ]
 
     peer_id = request.args.get("peer_id", type=int)
     messages = None
@@ -501,4 +520,12 @@ def handle_recall_message(data):
 
 
 if __name__ == "__main__":
-    socketio.run(app, host="0.0.0.0", port=5000, debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
+    socketio.run(
+        app,
+        host="0.0.0.0",
+        port=port,
+        debug=debug,
+        allow_unsafe_werkzeug=True,
+    )

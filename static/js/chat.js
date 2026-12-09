@@ -894,6 +894,17 @@
       if (res.ok) {
         const data = await res.json();
         const onlineSet = new Set(data.online_user_ids || []);
+        const knownIds = new Set(users.map((u) => u.id));
+        const hasNewUser = [...onlineSet].some(
+          (id) => id !== currentUserId && !knownIds.has(id)
+        );
+        if (hasNewUser) {
+          const usersRes = await fetch("/api/users");
+          if (usersRes.ok) {
+            const listData = await usersRes.json();
+            users = listData.users || [];
+          }
+        }
         users.forEach((u) => {
           u.online = onlineSet.has(u.id);
         });

@@ -1,5 +1,7 @@
 import json
 import os
+import time
+import urllib.request
 from datetime import datetime, timezone
 from threading import Lock
 from typing import Optional
@@ -11,11 +13,45 @@ DATA_DIR = os.environ.get("DATA_DIR") or (
 USERS_FILE = os.path.join(DATA_DIR, "users.txt")
 MESSAGES_FILE = os.path.join(DATA_DIR, "messages.txt")
 
+REDIS_URL = (
+    os.environ.get("KV_REST_API_URL")
+    or os.environ.get("UPSTASH_REDIS_REST_URL")
+    or ""
+).rstrip("/")
+REDIS_TOKEN = (
+    os.environ.get("KV_REST_API_TOKEN")
+    or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+    or ""
+)
+USE_REDIS = bool(REDIS_URL and REDIS_TOKEN)
+
+USERS_KEY = "rsa_chat:users"
+MESSAGES_KEY = "rsa_chat:messages"
+ONLINE_HASH_KEY = "rsa_chat:online"
+
 _file_lock = Lock()
 
 
+def _redis_cmd(*args):
+    """Execute a Redis command via Upstash REST API."""
+    req = urllib.request.Request(
+        REDIS_URL,
+        data=json.dumps(list(args)).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {REDIS_TOKEN}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+        return payload.get("result")
+
+
 def init_db() -> None:
-    """Create data directory, users.txt, and messages.txt if they do not exist."""
+    """Create local data directory and .txt files when not using Redis."""
+    if USE_REDIS:
+        return
     with _file_lock:
         os.makedirs(DATA_DIR, exist_ok=True)
         for path in (USERS_FILE, MESSAGES_FILE):
@@ -25,6 +61,11 @@ def init_db() -> None:
 
 
 def _read_records(path: str) -> list[dict]:
+    if USE_REDIS:
+        key = USERS_KEY if path == USERS_FILE else MESSAGES_KEY
+        items = _redis_cmd("LRANGE", key, 0, -1) or []
+        return [json.loads(item) for item in items]
+
     if not os.path.exists(path):
         return []
     records = []
@@ -37,8 +78,20 @@ def _read_records(path: str) -> list[dict]:
 
 
 def _append_record(path: str, record: dict) -> None:
+    if USE_REDIS:
+        key = USERS_KEY if path == USERS_FILE else MESSAGES_KEY
+        _redis_cmd("RPUSH", key, json.dumps(record, ensure_ascii=False))
+        return
+
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def _update_record_at(path: str, index: int, record: dict) -> None:
+    if USE_REDIS:
+        key = USERS_KEY if path == USERS_FILE else MESSAGES_KEY
+        _redis_cmd("LSET", key, index, json.dumps(record, ensure_ascii=False))
+        return
 
 
 def _write_records(path: str, records: list[dict]) -> None:
@@ -144,7 +197,8 @@ def toggle_reaction(message_id: int, user_id: int, emoji: str) -> Optional[dict]
     with _file_lock:
         messages = _read_records(MESSAGES_FILE)
         updated = None
-        for m in messages:
+        updated_idx = -1
+        for idx, m in enumerate(messages):
             if m["id"] == message_id:
                 if m.get("recalled"):
                     return None
@@ -155,9 +209,13 @@ def toggle_reaction(message_id: int, user_id: int, emoji: str) -> Optional[dict]
                 else:
                     reactions[uid_key] = emoji
                 updated = m
+                updated_idx = idx
                 break
         if updated is not None:
-            _write_records(MESSAGES_FILE, messages)
+            if USE_REDIS:
+                _update_record_at(MESSAGES_FILE, updated_idx, updated)
+            else:
+                _write_records(MESSAGES_FILE, messages)
         return updated
 
 
@@ -165,14 +223,19 @@ def recall_message(message_id: int, user_id: int) -> Optional[dict]:
     with _file_lock:
         messages = _read_records(MESSAGES_FILE)
         updated = None
-        for m in messages:
+        updated_idx = -1
+        for idx, m in enumerate(messages):
             if m["id"] == message_id and m["sender_id"] == user_id:
                 m["recalled"] = True
                 m["reactions"] = {}
                 updated = m
+                updated_idx = idx
                 break
         if updated is not None:
-            _write_records(MESSAGES_FILE, messages)
+            if USE_REDIS:
+                _update_record_at(MESSAGES_FILE, updated_idx, updated)
+            else:
+                _write_records(MESSAGES_FILE, messages)
         return updated
 
 
@@ -187,3 +250,53 @@ def get_conversation_messages(user_a: int, user_b: int) -> list[dict]:
     ]
     convo.sort(key=lambda m: m["id"])
     return convo
+
+
+def touch_online(user_id: int) -> None:
+    if USE_REDIS:
+        _redis_cmd("HSET", ONLINE_HASH_KEY, str(user_id), str(time.time()))
+
+
+def get_redis_online_ids(ttl_seconds: float = 12.0) -> set[int]:
+    if not USE_REDIS:
+        return set()
+    raw = _redis_cmd("HGETALL", ONLINE_HASH_KEY) or []
+    now = time.time()
+    online_ids = set()
+    # Upstash REST returns [field1, val1, field2, val2, ...]
+    for i in range(0, len(raw) - 1, 2):
+        try:
+            uid = int(raw[i])
+            ts = float(raw[i + 1])
+            if now - ts < ttl_seconds:
+                online_ids.add(uid)
+        except (ValueError, TypeError):
+            continue
+    return online_ids
+
+
+def set_redis_typing(from_id: int, to_id: int, is_typing: bool) -> None:
+    if not USE_REDIS:
+        return
+    key = f"rsa_chat:typing:{to_id}"
+    if is_typing:
+        _redis_cmd("HSET", key, str(from_id), str(time.time() + 4.0))
+    else:
+        _redis_cmd("HDEL", key, str(from_id))
+
+
+def get_redis_typing_ids(to_id: int) -> list[int]:
+    if not USE_REDIS:
+        return []
+    raw = _redis_cmd("HGETALL", f"rsa_chat:typing:{to_id}") or []
+    now = time.time()
+    typing_ids = []
+    for i in range(0, len(raw) - 1, 2):
+        try:
+            uid = int(raw[i])
+            exp = float(raw[i + 1])
+            if exp > now:
+                typing_ids.append(uid)
+        except (ValueError, TypeError):
+            continue
+    return typing_ids
