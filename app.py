@@ -92,6 +92,7 @@ def register():
     if request.method == "POST":
         username = request.form.get("username", "").strip().lower()
         display_name = request.form.get("display_name", "").strip()
+        avatar = request.form.get("avatar", "").strip()
         password = request.form.get("password", "")
         confirm = request.form.get("confirm_password", "")
 
@@ -106,7 +107,7 @@ def register():
         elif db.get_user_by_username(username):
             error = "Tên đăng nhập đã tồn tại."
         else:
-            # Generate 2048-bit RSA keypair for the new account
+            # Generate 1024-bit RSA keypair for the new account
             public_pem, private_pem = rsa_utils.generate_rsa_keypair()
             password_hash = generate_password_hash(password)
             user_id = db.create_user(
@@ -115,6 +116,7 @@ def register():
                 password_hash=password_hash,
                 public_key=public_pem,
                 private_key=private_pem,
+                avatar=avatar,
             )
             session["user_id"] = user_id
             return redirect(url_for("index"))
@@ -139,6 +141,7 @@ def api_me():
             "id": user["id"],
             "username": user["username"],
             "display_name": user["display_name"],
+            "avatar": user.get("avatar", ""),
             "public_key": user["public_key"],
             "private_key": user["private_key"],
             "key_bits": rsa_utils.KEY_BITS,
@@ -164,6 +167,7 @@ def api_users():
                 "id": row["id"],
                 "username": row["username"],
                 "display_name": row["display_name"],
+                "avatar": row.get("avatar", ""),
                 "public_key": row["public_key"],
                 "online": online,
             }

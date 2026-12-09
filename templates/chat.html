@@ -20,12 +20,16 @@
       <div class="sidebar-header">
         <div class="me-info">
           <div class="avatar avatar-me">
-            {{ current_user['display_name'][0]|upper }}
+            {% if current_user.get('avatar') %}
+              <img src="{{ current_user['avatar'] }}" alt="Avatar" class="avatar-img" />
+            {% else %}
+              {{ current_user['display_name'][0]|upper }}
+            {% endif %}
             <span class="status-dot online" title="Đang hoạt động"></span>
           </div>
           <div class="me-meta">
             <div class="me-name">{{ current_user['display_name'] }}</div>
-            <div class="me-sub">@{{ current_user['username'] }} · RSA-2048</div>
+            <div class="me-sub">@{{ current_user['username'] }} · RSA-1024</div>
           </div>
         </div>
         <div class="header-actions">
@@ -39,7 +43,7 @@
             <span class="notify-dot hidden" id="notifyUnreadDot"></span>
           </button>
           <button class="icon-btn" id="btnThemeToggle" title="Đổi giao diện Sáng / Tối"></button>
-          <button class="icon-btn" id="btnMyKey" title="Xem cặp khóa RSA 2048-bit (Public & Secret Key)">
+          <button class="icon-btn" id="btnMyKey" title="Xem cặp khóa RSA 1024-bit (Public & Secret Key)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
             </svg>
@@ -73,10 +77,10 @@
       <div class="chat-empty" id="chatEmpty">
         <div class="pill-badge">
           <span class="pill-dot"></span>
-          RSA 2048-BIT SECURE CHANNEL
+          RSA 1024-BIT SECURE CHANNEL
         </div>
         <h2>Xin chào, {{ current_user['display_name'] }}</h2>
-        <p>Chọn một liên hệ ở thanh bên để bắt đầu nhắn tin real-time với mã hóa RSA 2048-bit.</p>
+        <p>Chọn một liên hệ ở thanh bên để bắt đầu nhắn tin real-time với mã hóa RSA 1024-bit.</p>
       </div>
 
       <!-- Active conversation -->
@@ -94,7 +98,7 @@
           </div>
           <div class="peer-header-right">
             <button class="rsa-badge" id="btnPeerKey" title="Xem Public Key của người nhận">
-              🔒 RSA-2048
+              🔒 RSA-1024
             </button>
             <label class="toggle-cipher" title="Hiện hoặc ẩn bản mã RSA dưới mỗi tin nhắn">
               <input type="checkbox" id="toggleCipher" />
@@ -130,7 +134,7 @@
           <input
             type="text"
             id="messageInput"
-            placeholder="Nhập tin nhắn (mã hóa RSA 2048-bit)..."
+            placeholder="Nhập tin nhắn (mã hóa RSA 1024-bit)..."
             autocomplete="off"
           />
           <button type="submit" class="send-btn" id="sendBtn" title="Gửi tin nhắn">
@@ -151,7 +155,7 @@
   <div class="modal-overlay hidden" id="keyModal">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="modalTitle">Khóa RSA 2048-bit</h3>
+        <h3 id="modalTitle">Khóa RSA 1024-bit</h3>
         <button class="icon-btn" id="closeModal" title="Đóng">✕</button>
       </div>
       <div class="modal-body">

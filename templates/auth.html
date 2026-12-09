@@ -23,7 +23,7 @@
     <div class="auth-brand-top">
       <span class="pill-badge">
         <span class="pill-dot"></span>
-        RSA 2048-BIT END-TO-END ENCRYPTED
+        RSA 1024-BIT END-TO-END ENCRYPTED
       </span>
     </div>
 
@@ -36,7 +36,7 @@
           </svg>
         </div>
         <h1>RSA Messenger</h1>
-        <p>Giao tiếp thời gian thực bảo mật bằng cặp khóa RSA 2048-bit</p>
+        <p>Giao tiếp thời gian thực bảo mật bằng cặp khóa RSA 1024-bit</p>
       </div>
 
       {% if error %}
@@ -48,6 +48,19 @@
         <div class="form-group">
           <label for="display_name">Tên hiển thị</label>
           <input type="text" id="display_name" name="display_name" placeholder="Ví dụ: Nguyễn Văn A" required />
+        </div>
+        <div class="form-group">
+          <label for="avatarUrl">Ảnh đại diện (tùy chọn)</label>
+          <div class="avatar-picker">
+            <div class="avatar avatar-preview" id="avatarPreview">?</div>
+            <div class="avatar-picker-inputs">
+              <input type="text" id="avatarUrl" name="avatar" placeholder="Dán link ảnh hoặc chọn ảnh bên dưới" />
+              <label class="file-upload-btn" for="avatarFile">
+                Chọn ảnh từ máy
+                <input type="file" id="avatarFile" accept="image/*" hidden />
+              </label>
+            </div>
+          </div>
         </div>
         <div class="form-group">
           <label for="username">Tên đăng nhập</label>
@@ -62,9 +75,9 @@
           <input type="password" id="confirm_password" name="confirm_password" placeholder="Nhập lại mật khẩu" required />
         </div>
         <button type="submit" class="btn-primary" id="submitBtn">
-          Tạo tài khoản &amp; Sinh khóa RSA 2048-bit
+          Tạo tài khoản &amp; Sinh khóa RSA 1024-bit
         </button>
-        <p class="auth-hint">Hệ thống tự động khởi tạo cặp khóa Public Key &amp; Secret Key (2048-bit) cho tài khoản mới.</p>
+        <p class="auth-hint">Hệ thống tự động khởi tạo cặp khóa Public Key &amp; Secret Key (1024-bit) cho tài khoản mới.</p>
       </form>
       <div class="auth-switch">
         Đã có tài khoản? <a href="{{ url_for('login') }}">Đăng nhập</a>
@@ -91,10 +104,52 @@
   <script>
     const regForm = document.getElementById("registerForm");
     if (regForm) {
+      const displayNameInput = document.getElementById("display_name");
+      const avatarUrlInput = document.getElementById("avatarUrl");
+      const avatarFileInput = document.getElementById("avatarFile");
+      const avatarPreview = document.getElementById("avatarPreview");
+
+      function updateAvatarPreview() {
+        const url = (avatarUrlInput.value || "").trim();
+        if (url) {
+          avatarPreview.innerHTML = `<img src="${url.replace(/"/g, "&quot;")}" alt="Avatar" class="avatar-img" />`;
+        } else {
+          const name = (displayNameInput.value || "").trim();
+          avatarPreview.textContent = name ? name[0].toUpperCase() : "?";
+        }
+      }
+
+      displayNameInput.addEventListener("input", updateAvatarPreview);
+      avatarUrlInput.addEventListener("input", updateAvatarPreview);
+
+      avatarFileInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const size = 96;
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            avatarUrlInput.value = canvas.toDataURL("image/jpeg", 0.78);
+            updateAvatarPreview();
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
       regForm.addEventListener("submit", () => {
         const btn = document.getElementById("submitBtn");
         btn.disabled = true;
-        btn.textContent = "Đang sinh khóa RSA 2048-bit...";
+        btn.textContent = "Đang sinh khóa RSA 1024-bit...";
       });
     }
 

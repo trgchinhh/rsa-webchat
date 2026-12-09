@@ -110,6 +110,7 @@ def create_user(
     password_hash: str,
     public_key: str,
     private_key: str,
+    avatar: str = "",
 ) -> int:
     with _file_lock:
         users = _read_records(USERS_FILE)
@@ -121,6 +122,7 @@ def create_user(
             "password_hash": password_hash,
             "public_key": public_key,
             "private_key": private_key,
+            "avatar": avatar,
             "created_at": _now_iso(),
         }
         _append_record(USERS_FILE, user)
@@ -151,6 +153,7 @@ def get_other_users(current_user_id: int) -> list[dict]:
                 "username": u["username"],
                 "display_name": u["display_name"],
                 "public_key": u["public_key"],
+                "avatar": u.get("avatar", ""),
                 "created_at": u["created_at"],
             }
             for u in _read_records(USERS_FILE)

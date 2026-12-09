@@ -1,13 +1,13 @@
 import base64
 import rsa
 
-KEY_BITS = 2048
-# 2048-bit RSA (256 bytes) with PKCS#1 v1.5 padding supports up to 245 bytes per block.
-MAX_CHUNK_BYTES = 200
+KEY_BITS = 1024
+# 1024-bit RSA (128 bytes) with PKCS#1 v1.5 padding supports up to 117 bytes per block.
+MAX_CHUNK_BYTES = 100
 
 
 def generate_rsa_keypair() -> tuple[str, str]:
-    """Generate a 2048-bit RSA keypair and return (public_pem, private_pem)."""
+    """Generate a 1024-bit RSA keypair and return (public_pem, private_pem)."""
     public_key, private_key = rsa.newkeys(KEY_BITS)
     public_pem = public_key.save_pkcs1(format="PEM").decode("utf-8")
     private_pem = private_key.save_pkcs1(format="PEM").decode("utf-8")

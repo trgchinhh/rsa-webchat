@@ -157,16 +157,24 @@
     }
   });
 
+  function renderAvatarInner(user, fallbackName) {
+    const name = (user && (user.display_name || user.username)) || fallbackName || "U";
+    const initial = name[0].toUpperCase();
+    if (user && user.avatar) {
+      return `<img src="${escapeHtml(user.avatar)}" alt="${escapeHtml(name)}" class="avatar-img" />`;
+    }
+    return `<span>${escapeHtml(initial)}</span>`;
+  }
+
   function showToast(sender, msg) {
     const name = sender ? sender.display_name : "Người dùng";
-    const initial = name[0].toUpperCase();
     const isOnline = sender ? Boolean(sender.online) : true;
 
     const card = document.createElement("div");
     card.className = "toast-card";
     card.innerHTML = `
       <div class="avatar">
-        <span>${escapeHtml(initial)}</span>
+        ${renderAvatarInner(sender, name)}
         <span class="status-dot ${isOnline ? "online" : "offline"}"></span>
       </div>
       <div class="toast-content">
@@ -280,7 +288,6 @@
       item.title = user.display_name;
       item.onclick = () => selectPeer(user.id);
 
-      const initial = (user.display_name || user.username)[0].toUpperCase();
       const statusClass = user.online ? "online" : "offline";
       const isPeerTyping = typingUsers.has(user.id);
       const unread = unreadCounts[user.id] || 0;
@@ -293,7 +300,7 @@
 
       item.innerHTML = `
         <div class="avatar">
-          <span>${escapeHtml(initial)}</span>
+          ${renderAvatarInner(user)}
           <span class="status-dot ${statusClass}"></span>
         </div>
         <div class="user-item-info">
@@ -314,9 +321,8 @@
     const peer = getPeer(activePeerId);
     if (!peer) return;
 
-    const initial = (peer.display_name || peer.username)[0].toUpperCase();
-    peerInitialEl.textContent = initial;
-    typingAvatarEl.textContent = initial;
+    peerInitialEl.innerHTML = renderAvatarInner(peer);
+    typingAvatarEl.innerHTML = renderAvatarInner(peer);
     peerNameEl.textContent = peer.display_name;
 
     peerStatusDotEl.className = "status-dot " + (peer.online ? "online" : "offline");
@@ -371,7 +377,7 @@
     clearReply();
     if (messages.length === 0) {
       messagesAreaEl.innerHTML =
-        '<div class="empty-users">Chưa có tin nhắn nào. Hãy gửi lời chào được mã hóa RSA 2048-bit.</div>';
+        '<div class="empty-users">Chưa có tin nhắn nào. Hãy gửi lời chào được mã hóa RSA 1024-bit.</div>';
       return;
     }
     messages.forEach(appendMessageElement);
@@ -721,7 +727,7 @@
       return;
     }
     openKeyModal(
-      `Cặp khóa RSA 2048-bit (@${me.username})`,
+      `Cặp khóa RSA 1024-bit (@${me.username})`,
       "Public Key dùng để người khác mã hóa tin nhắn gửi cho bạn. Secret Key (skey) dùng để giải mã tin nhắn của bạn.",
       me.public_key,
       me.private_key
@@ -733,7 +739,7 @@
     if (!peer) return;
     openKeyModal(
       `Public Key của ${peer.display_name} (@${peer.username})`,
-      "Mỗi tin nhắn bạn gửi sẽ được mã hóa bằng khóa công khai RSA 2048-bit này.",
+      "Mỗi tin nhắn bạn gửi sẽ được mã hóa bằng khóa công khai RSA 1024-bit này.",
       peer.public_key,
       null
     );
