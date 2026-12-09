@@ -16,6 +16,7 @@
   let typingTimeout = null;
   let replyingTo = null;
   let messageCache = new Map();
+  let pendingMessages = [];
   let usePolling = false;
   let pollTimer = null;
 
@@ -433,6 +434,7 @@
   function buildMessageRowInner(msg) {
     const isMine = msg.sender_id === currentUserId;
     const recalled = Boolean(msg.recalled);
+    const isPending = String(msg.id).startsWith("pending-");
 
     const quoteHtml =
       msg.reply_to && !recalled
@@ -455,7 +457,7 @@
         </button>`
       : "";
 
-    const actionsHtml = recalled
+    const actionsHtml = recalled || isPending
       ? ""
       : `<div class="msg-actions">
           ${reactBtnsHtml}
@@ -552,6 +554,7 @@
   });
 
   function appendMessageElement(msg) {
+    if (messageCache.has(msg.id)) return;
     const placeholder = messagesAreaEl.querySelector(".empty-users");
     if (placeholder) placeholder.remove();
 
@@ -563,6 +566,38 @@
     row.innerHTML = buildMessageRowInner(msg);
     bindMessageRowEvents(row, msg);
     messagesAreaEl.appendChild(row);
+  }
+
+  function addPendingMessage(text, peerId) {
+    const id = `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const msg = {
+      id,
+      sender_id: currentUserId,
+      receiver_id: peerId,
+      text,
+      created_at: new Date().toISOString(),
+      reactions: {},
+    };
+    pendingMessages.push({ id, text, peerId });
+    appendMessageElement(msg);
+    scrollToBottom();
+    return id;
+  }
+
+  function removePendingMessage(id) {
+    const row = messagesAreaEl.querySelector(`[data-msg-id="${id}"]`);
+    if (row) row.remove();
+    messageCache.delete(id);
+    pendingMessages = pendingMessages.filter((item) => item.id !== id);
+  }
+
+  function reconcilePendingMessage(msg) {
+    if (msg.sender_id !== currentUserId) return;
+    const pendingIndex = pendingMessages.findIndex(
+      (item) => item.peerId === msg.receiver_id && item.text === msg.text
+    );
+    if (pendingIndex < 0) return;
+    removePendingMessage(pendingMessages[pendingIndex].id);
   }
 
   function scrollToBottom() {
@@ -651,32 +686,45 @@
     if (!text) return;
 
     const replyId = replyingTo ? replyingTo.id : null;
+    const peerId = activePeerId;
     messageInputEl.value = "";
     clearReply();
     emitStopTyping();
+    const pendingId = addPendingMessage(text, peerId);
 
     if (!usePolling && socket.connected) {
       socket.emit("send_message", {
-        to_user_id: activePeerId,
+        to_user_id: peerId,
         text,
         reply_to_id: replyId,
       });
     } else {
-      const res = await fetch("/api/messages/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          to_user_id: activePeerId,
-          text,
-          reply_to_id: replyId,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.message) {
-          appendMessageElement(data.message);
-          scrollToBottom();
+      try {
+        const res = await fetch("/api/messages/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to_user_id: peerId,
+            text,
+            reply_to_id: replyId,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.message) {
+            reconcilePendingMessage(data.message);
+            appendMessageElement(data.message);
+            scrollToBottom();
+          } else {
+            removePendingMessage(pendingId);
+          }
+        } else {
+          removePendingMessage(pendingId);
+          messageInputEl.value = text;
         }
+      } catch {
+        removePendingMessage(pendingId);
+        messageInputEl.value = text;
       }
     }
   });
@@ -822,6 +870,7 @@
     const peerId = msg.sender_id === currentUserId ? msg.receiver_id : msg.sender_id;
     const isIncoming = msg.sender_id !== currentUserId;
     const sender = getPeer(msg.sender_id);
+    reconcilePendingMessage(msg);
 
     if (peerId === activePeerId) {
       appendMessageElement(msg);
