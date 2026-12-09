@@ -1,6 +1,9 @@
 (() => {
   const currentUserId = Number(document.body.dataset.userId);
-  const socket = io();
+  const socketAvailable = typeof io !== "undefined";
+  const socket = socketAvailable
+    ? io()
+    : { connected: false, on: () => {}, emit: () => {} };
 
   let me = null;
   let users = [];
@@ -697,8 +700,26 @@
     keyModalEl.classList.remove("hidden");
   }
 
-  btnMyKeyEl.addEventListener("click", () => {
-    if (!me) return;
+  btnMyKeyEl.addEventListener("click", async () => {
+    if (!me) {
+      try {
+        const res = await fetch("/api/me");
+        if (res.ok) {
+          me = await res.json();
+        }
+      } catch {
+        // ignore network error
+      }
+    }
+    if (!me) {
+      openKeyModal(
+        "Không thể tải khóa RSA",
+        "Không lấy được thông tin khóa từ máy chủ. Hãy tải lại trang hoặc đăng nhập lại.",
+        "",
+        null
+      );
+      return;
+    }
     openKeyModal(
       `Cặp khóa RSA 2048-bit (@${me.username})`,
       "Public Key dùng để người khác mã hóa tin nhắn gửi cho bạn. Secret Key (skey) dùng để giải mã tin nhắn của bạn.",
@@ -935,6 +956,12 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  if (!socketAvailable) {
+    usePolling = true;
+    runPoll();
+    pollTimer = setInterval(runPoll, 1500);
   }
 
   init();
